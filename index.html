@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🎲 Dice Roller</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #0f0f1a;
+      color: #e0e0e0;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+    }
+    #ui {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px 20px 30px;
+      pointer-events: none;
+    }
+    #result {
+      font-size: clamp(3rem, 10vw, 6rem);
+      font-weight: 900;
+      color: #fff;
+      text-shadow: 0 0 40px rgba(168, 85, 247, 0.6);
+      margin-bottom: 10px;
+      min-height: 1.2em;
+      transition: transform 0.15s ease;
+    }
+    #result.pop { transform: scale(1.3); }
+    #result-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.2em;
+      color: #8888aa;
+      margin-bottom: 16px;
+    }
+    #dice-selector {
+      display: flex;
+      gap: 12px;
+      pointer-events: all;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .dice-btn {
+      width: 70px;
+      height: 70px;
+      border-radius: 16px;
+      border: 2px solid #2a2a4a;
+      background: #1a1a2e;
+      color: #c0c0e0;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+    }
+    .dice-btn:hover {
+      border-color: #a855f7;
+      background: #1e1e38;
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(168, 85, 247, 0.25);
+    }
+    .dice-btn.active {
+      border-color: #a855f7;
+      background: #2a1a4e;
+      box-shadow: 0 0 20px rgba(168, 85, 247, 0.35);
+      color: #fff;
+    }
+    .dice-btn .sides {
+      font-size: 1.4rem;
+      font-weight: 900;
+    }
+    #roll-btn {
+      pointer-events: all;
+      margin-top: 16px;
+      padding: 14px 48px;
+      border: none;
+      border-radius: 50px;
+      background: linear-gradient(135deg, #a855f7, #6366f1);
+      color: #fff;
+      font-size: 1.1rem;
+      font-weight: 700;
+      cursor: pointer;
+      letter-spacing: 0.05em;
+      transition: all 0.2s ease;
+      box-shadow: 0 4px 20px rgba(168, 85, 247, 0.4);
+    }
+    #roll-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 32px rgba(168, 85, 247, 0.6);
+    }
+    #roll-btn:active {
+      transform: translateY(0);
+    }
+    #roll-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
+    #history {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      pointer-events: none;
+    }
+    .history-item {
+      background: rgba(26, 26, 46, 0.85);
+      backdrop-filter: blur(8px);
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 0.8rem;
+      color: #aab;
+      border: 1px solid #2a2a4a;
+      animation: fadeInRight 0.3s ease;
+    }
+    @keyframes fadeInRight {
+      from { opacity: 0; transform: translateX(20px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    #info {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 10;
+      font-size: 0.7rem;
+      color: #4a4a6a;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="info">🎲 Dice Roller · Click or tap the die to roll · Drag to rotate view</div>
+  <div id="history"></div>
+  <div id="ui">
+    <div id="result">—</div>
+    <div id="result-label">Last roll</div>
+    <div id="dice-selector">
+      <button class="dice-btn active" data-sides="6">
+        <span class="sides">d6</span>
+        <span>cube</span>
+      </button>
+      <button class="dice-btn" data-sides="12">
+        <span class="sides">d12</span>
+        <span>12 faces</span>
+      </button>
+      <button class="dice-btn" data-sides="20">
+        <span class="sides">d20</span>
+        <span>20 faces</span>
+      </button>
+    </div>
+    <button id="roll-btn">🎲 Roll</button>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // ─── State ──────────────────────────────────────────────
+    let currentSides = 6;
+    let dieMesh = null;
+    let faceLabels = [];
+    let isRolling = false;
+    let rollStartTime = 0;
+    const ROLL_DURATION = 1200; // ms
+
+    // ─── Scene setup ────────────────────────────────────────
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+
+    const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.5, 50);
+    camera.position.set(3, 2.5, 5);
+    camera.lookAt(0, 0, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.2;
+    container.appendChild(renderer.domElement);
+
+    // Orbit controls (disable while rolling)
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.minDistance = 2.5;
+    controls.maxDistance = 10;
+    controls.maxPolarAngle = Math.PI * 0.7;
+    controls.target.set(0, 0.1, 0);
+    controls.update();
+
+    // ─── Lighting ──────────────────────────────────────────
+    const ambientLight = new THREE.AmbientLight('#404060', 1.5);
+    scene.add(ambientLight);
+
+    const keyLight = new THREE.DirectionalLight('#ffffff', 3);
+    keyLight.position.set(5, 8, 5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 1024;
+    keyLight.shadow.mapSize.height = 1024;
+    keyLight.shadow.camera.near = 0.5;
+    keyLight.shadow.camera.far = 30;
+    keyLight.shadow.camera.left = -8;
+    keyLight.shadow.camera.right = 8;
+    keyLight.shadow.camera.top = 8;
+    keyLight.shadow.camera.bottom = -8;
+    keyLight.shadow.bias = -0.0001;
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight('#8888cc', 1.2);
+    fillLight.position.set(-3, 1, -2);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight('#ff8866', 1.5);
+    rimLight.position.set(0, -0.5, 4);
+    scene.add(rimLight);
+
+    // ─── Ground (subtle) ───────────────────────────────────
+    const groundGeo = new THREE.PlaneGeometry(20, 20);
+    const groundMat = new THREE.MeshStandardMaterial({
+      color: '#1a1a2e',
+      roughness: 0.9,
+      metalness: 0.1,
+    });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -3;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // ─── Particles ─────────────────────────────────────────
+    const particlesGeo = new THREE.BufferGeometry();
+    const particlesCount = 200;
+    const positions = new Float32Array(particlesCount * 3);
+    for (let i = 0; i < particlesCount; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * 12;
+      positions[i * 3 + 1] = (Math.random() - 0.5) * 10;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 8;
+    }
+    particlesGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const particlesMat = new THREE.PointsMaterial({
+      color: '#a855f7',
+      size: 0.015,
+      transparent: true,
+      opacity: 0.5,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const particles = new THREE.Points(particlesGeo, particlesMat);
+    scene.add(particles);
+
+    // ─── Face text generation ──────────────────────────────
+    function createFaceTexture(text, color = '#e0d0ff') {
+      const size = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+
+      // Rounded rect background
+      ctx.fillStyle = '#0f0f1a';
+      ctx.beginPath();
+      ctx.roundRect(16, 16, size - 32, size - 32, 32);
+      ctx.fill();
+
+      // Border
+      ctx.strokeStyle = '#3a3a5a';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(16, 16, size - 32, size - 32, 32);
+      ctx.stroke();
+
+      // Text
+      ctx.fillStyle = color;
+      ctx.font = 'bold 100px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, size / 2, size / 2);
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+      texture.generateMipmaps = true;
+      return texture;
+    }
+
+    // ─── Die materials ─────────────────────────────────────
+    function createDieMaterials(sides) {
+      if (sides === 6) return createD6Materials();
+      if (sides === 12) return createD12Materials();
+      if (sides === 20) return createD20Materials();
+    }
+
+    function createD6Materials() {
+      // BoxGeometry has 6 faces, order: +X, -X, +Y, -Y, +Z, -Z
+      const nums = ['1', '6', '2', '5', '3', '4'];
+      return nums.map((n, i) => {
+        const hue = 260 + i * 20;
+        return new THREE.MeshStandardMaterial({
+          map: createFaceTexture(n, `hsl(${hue}, 70%, 85%)`),
+          roughness: 0.25,
+          metalness: 0.3,
+          color: new THREE.Color(`hsl(${hue}, 50%, 25%)`),
+        });
+      });
+    }
+
+    function createD12Materials() {
+      // DodecahedronGeometry: 12 pentagonal faces
+      return Array.from({ length: 12 }, (_, i) => {
+        const hue = 260 + i * 12;
+        return new THREE.MeshStandardMaterial({
+          map: createFaceTexture(String(i + 1), `hsl(${hue}, 70%, 85%)`),
+          roughness: 0.25,
+          metalness: 0.3,
+          color: new THREE.Color(`hsl(${hue}, 50%, 25%)`),
+        });
+      });
+    }
+
+    function createD20Materials() {
+      // IcosahedronGeometry: 20 triangular faces
+      return Array.from({ length: 20 }, (_, i) => {
+        const hue = 260 + i * 8;
+        return new THREE.MeshStandardMaterial({
+          map: createFaceTexture(String(i + 1), `hsl(${hue}, 70%, 85%)`),
+          roughness: 0.25,
+          metalness: 0.3,
+          color: new THREE.Color(`hsl(${hue}, 50%, 25%)`),
+        });
+      });
+    }
+
+    // ─── Create die geometry ────────────────────────────────
+    function createDieGeometry(sides) {
+      const radius = 1;
+      const detail = 1;
+      if (sides === 6) return new THREE.BoxGeometry(1.5, 1.5, 1.5, 1, 1, 1);
+      if (sides === 12) return new THREE.DodecahedronGeometry(radius, detail);
+      if (sides === 20) return new THREE.IcosahedronGeometry(radius, detail);
+    }
+
+    // ─── Build / rebuild die ───────────────────────────────
+    function buildDie(sides) {
+      if (dieMesh) {
+        dieMesh.geometry.dispose();
+        if (Array.isArray(dieMesh.material)) {
+          dieMesh.material.forEach(m => {
+            if (m.map) m.map.dispose();
+            m.dispose();
+          });
+        }
+        scene.remove(dieMesh);
+      }
+
+      const geometry = createDieGeometry(sides);
+      const materials = createDieMaterials(sides);
+
+      dieMesh = new THREE.Mesh(geometry, materials);
+      dieMesh.castShadow = true;
+      dieMesh.receiveShadow = true;
+
+      // Random initial rotation
+      dieMesh.rotation.set(
+        Math.random() * Math.PI * 2,
+        Math.random() * Math.PI * 2,
+        Math.random() * Math.PI * 2
+      );
+
+      scene.add(dieMesh);
+
+      // Store face labels for result calculation
+      faceLabels = Array.from({ length: sides }, (_, i) => String(i + 1));
+    }
+
+    // ─── Determine which face is "up" ──────────────────────
+    function getUpFace() {
+      if (!dieMesh) return '—';
+
+      // Get world up direction in local space
+      const worldUp = new THREE.Vector3(0, 1, 0);
+      const localUp = worldUp.clone().applyQuaternion(dieMesh.quaternion.clone().invert());
+
+      let bestFace = 0;
+      let bestDot = -Infinity;
+
+      // For each face, we need the face normal
+      // BoxGeometry: 6 faces
+      // Dodecahedron: 12 faces
+      // Icosahedron: 20 faces
+
+      const normals = [];
+      if (currentSides === 6) {
+        normals.push(
+          new THREE.Vector3(1, 0, 0),   // +X → 1
+          new THREE.Vector3(-1, 0, 0),  // -X → 6
+          new THREE.Vector3(0, 1, 0),   // +Y → 2
+          new THREE.Vector3(0, -1, 0),  // -Y → 5
+          new THREE.Vector3(0, 0, 1),   // +Z → 3
+          new THREE.Vector3(0, 0, -1),  // -Z → 4
+        );
+      } else if (currentSides === 12) {
+        // Dodecahedron face normals (pentagons)
+        const phi = (1 + Math.sqrt(5)) / 2;
+        const a = 1 / Math.sqrt(3);
+        const b = a / phi;
+        const c = a * phi;
+        // Vertices of icosahedron (dual gives dodecahedron face normals)
+        const verts = [
+          new THREE.Vector3(-a, c, 0), new THREE.Vector3(a, c, 0),
+          new THREE.Vector3(-a, -c, 0), new THREE.Vector3(a, -c, 0),
+          new THREE.Vector3(0, -a, c), new THREE.Vector3(0, a, c),
+          new THREE.Vector3(0, -a, -c), new THREE.Vector3(0, a, -c),
+          new THREE.Vector3(c, 0, -a), new THREE.Vector3(c, 0, a),
+          new THREE.Vector3(-c, 0, -a), new THREE.Vector3(-c, 0, a),
+        ];
+        // Dodecahedron face centers (normals) = centroids of 3 adjacent icosahedron verts
+        // Simplified: use 12 pentagon face normals
+        const dodecNormals = [
+          new THREE.Vector3(0, 1, phi).normalize(),
+          new THREE.Vector3(0, 1, -phi).normalize(),
+          new THREE.Vector3(0, -1, phi).normalize(),
+          new THREE.Vector3(0, -1, -phi).normalize(),
+          new THREE.Vector3(1, phi, 0).normalize(),
+          new THREE.Vector3(-1, phi, 0).normalize(),
+          new THREE.Vector3(1, -phi, 0).normalize(),
+          new THREE.Vector3(-1, -phi, 0).normalize(),
+          new THREE.Vector3(phi, 0, 1).normalize(),
+          new THREE.Vector3(-phi, 0, 1).normalize(),
+          new THREE.Vector3(phi, 0, -1).normalize(),
+          new THREE.Vector3(-phi, 0, -1).normalize(),
+        ];
+        normals.push(...dodecNormals);
+      } else if (currentSides === 20) {
+        // Icosahedron face normals
+        const phi = (1 + Math.sqrt(5)) / 2;
+        const icoNormals = [
+          new THREE.Vector3(0, 1, phi), new THREE.Vector3(0, -1, phi),
+          new THREE.Vector3(0, 1, -phi), new THREE.Vector3(0, -1, -phi),
+          new THREE.Vector3(1, phi, 0), new THREE.Vector3(-1, phi, 0),
+          new THREE.Vector3(1, -phi, 0), new THREE.Vector3(-1, -phi, 0),
+          new THREE.Vector3(phi, 0, 1), new THREE.Vector3(-phi, 0, 1),
+          new THREE.Vector3(phi, 0, -1), new THREE.Vector3(-phi, 0, -1),
+          new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, -1),
+          new THREE.Vector3(1, -1, 1), new THREE.Vector3(1, -1, -1),
+          new THREE.Vector3(-1, 1, 1), new THREE.Vector3(-1, 1, -1),
+          new THREE.Vector3(-1, -1, 1), new THREE.Vector3(-1, -1, -1),
+        ];
+        normals.push(...icoNormals.map(n => n.normalize()));
+      }
+
+      for (let i = 0; i < normals.length; i++) {
+        const dot = normals[i].dot(localUp);
+        if (dot > bestDot) {
+          bestDot = dot;
+          bestFace = i;
+        }
+      }
+
+      return faceLabels[bestFace] || '—';
+    }
+
+    // ─── Rolling animation ─────────────────────────────────
+    function rollDie() {
+      if (isRolling) return;
+      isRolling = true;
+      rollStartTime = performance.now();
+
+      document.getElementById('roll-btn').disabled = true;
+      document.getElementById('result').classList.remove('pop');
+
+      // Store target rotation (random)
+      const targetRot = new THREE.Euler(
+        Math.random() * Math.PI * 8 + Math.PI * 4,
+        Math.random() * Math.PI * 8 + Math.PI * 4,
+        Math.random() * Math.PI * 8 + Math.PI * 4
+      );
+      const startRot = dieMesh.rotation.clone();
+
+      function animateRoll(time) {
+        const elapsed = time - rollStartTime;
+        const progress = Math.min(elapsed / ROLL_DURATION, 1.0);
+
+        // Ease-out cubic
+        const t = 1 - Math.pow(1 - progress, 3);
+
+        // Interpolate rotation
+        dieMesh.rotation.x = startRot.x + (targetRot.x - startRot.x) * t;
+        dieMesh.rotation.y = startRot.y + (targetRot.y - startRot.y) * t;
+        dieMesh.rotation.z = startRot.z + (targetRot.z - startRot.z) * t;
+
+        // Bounce up/down
+        const bounceHeight = Math.sin(progress * Math.PI * 3) * (1 - progress) * 1.2;
+        dieMesh.position.y = bounceHeight;
+
+        if (progress < 1.0) {
+          requestAnimationFrame(animateRoll);
+        } else {
+          // Settled
+          dieMesh.position.y = 0;
+          const result = getUpFace();
+          showResult(result);
+          isRolling = false;
+          document.getElementById('roll-btn').disabled = false;
+        }
+      }
+
+      requestAnimationFrame(animateRoll);
+    }
+
+    // ─── Show result ───────────────────────────────────────
+    const historyEl = document.getElementById('history');
+    let history = [];
+
+    function showResult(value) {
+      const resultEl = document.getElementById('result');
+      resultEl.textContent = value;
+      resultEl.classList.add('pop');
+      setTimeout(() => resultEl.classList.remove('pop'), 200);
+
+      // Add to history
+      history.unshift({ value, sides: currentSides, time: Date.now() });
+      if (history.length > 8) history.pop();
+
+      // Update history UI
+      historyEl.innerHTML = history
+        .map(h => `<div class="history-item">d${h.sides} → <strong>${h.value}</strong></div>`)
+        .join('');
+    }
+
+    // ─── Handle die click ──────────────────────────────────
+    renderer.domElement.addEventListener('click', (e) => {
+      // Don't roll if dragging (orbit controls)
+      if (Math.abs(e.movementX) > 2 || Math.abs(e.movementY) > 2) return;
+      if (isRolling) return;
+
+      // Raycast to check if we hit the die
+      const raycaster = new THREE.Raycaster();
+      const mouse = new THREE.Vector2();
+      mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+      mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+
+      const intersects = raycaster.intersectObject(dieMesh);
+      if (intersects.length > 0) {
+        rollDie();
+      }
+    });
+
+    // ─── Dice selector buttons ─────────────────────────────
+    document.querySelectorAll('.dice-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (isRolling) return;
+        const sides = parseInt(btn.dataset.sides);
+        currentSides = sides;
+
+        document.querySelectorAll('.dice-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+
+        buildDie(sides);
+        document.getElementById('result').textContent = '—';
+      });
+    });
+
+    // ─── Roll button ───────────────────────────────────────
+    document.getElementById('roll-btn').addEventListener('click', rollDie);
+
+    // ─── Keyboard shortcut ─────────────────────────────────
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' || e.code === 'Enter') {
+        e.preventDefault();
+        rollDie();
+      } else if (e.code === 'Digit1' || e.code === 'Numpad1') {
+        switchDie(6);
+      } else if (e.code === 'Digit2' || e.code === 'Numpad2') {
+        switchDie(12);
+      } else if (e.code === 'Digit3' || e.code === 'Numpad3') {
+        switchDie(20);
+      }
+    });
+
+    function switchDie(sides) {
+      if (isRolling) return;
+      currentSides = sides;
+      document.querySelectorAll('.dice-btn').forEach(b => {
+        b.classList.toggle('active', parseInt(b.dataset.sides) === sides);
+      });
+      buildDie(sides);
+      document.getElementById('result').textContent = '—';
+    }
+
+    // ─── Resize handler ────────────────────────────────────
+    window.addEventListener('resize', () => {
+      camera.aspect = container.clientWidth / container.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(container.clientWidth, container.clientHeight);
+    });
+
+    // ─── Render loop ───────────────────────────────────────
+    function animate(time) {
+      requestAnimationFrame(animate);
+      controls.update();
+
+      // Subtle die floating when idle
+      if (!isRolling && dieMesh) {
+        dieMesh.position.y = Math.sin(time * 0.002) * 0.08;
+        // Slow auto-spin
+        dieMesh.rotation.y += 0.002;
+      }
+
+      // Particle animation
+      particles.rotation.y += 0.0003;
+      particles.rotation.x += 0.0001;
+
+      renderer.render(scene, camera);
+    }
+
+    // ─── Start ─────────────────────────────────────────────
+    buildDie(6);
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
