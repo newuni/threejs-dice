@@ -8,7 +8,7 @@
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
       font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: #0f0f1a;
+      background: #16162a;
       color: #e0e0e0;
       overflow: hidden;
       height: 100vh;
@@ -206,13 +206,14 @@
     camera.position.set(3, 2.5, 5);
     camera.lookAt(0, 0, 0);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.2;
+    renderer.toneMappingExposure = 3.5;
+    renderer.setClearColor('#16162a');
     container.appendChild(renderer.domElement);
 
     // Orbit controls (disable while rolling)
@@ -226,10 +227,14 @@
     controls.update();
 
     // ─── Lighting ──────────────────────────────────────────
-    const ambientLight = new THREE.AmbientLight('#404060', 1.5);
+    // Hemisphere light for natural sky/ground ambient
+    const hemiLight = new THREE.HemisphereLight('#8899ff', '#443355', 3.0);
+    scene.add(hemiLight);
+
+    const ambientLight = new THREE.AmbientLight('#aabbee', 8.0);
     scene.add(ambientLight);
 
-    const keyLight = new THREE.DirectionalLight('#ffffff', 3);
+    const keyLight = new THREE.DirectionalLight('#ffffff', 12);
     keyLight.position.set(5, 8, 5);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.width = 1024;
@@ -243,13 +248,18 @@
     keyLight.shadow.bias = -0.0001;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight('#8888cc', 1.2);
-    fillLight.position.set(-3, 1, -2);
+    const fillLight = new THREE.DirectionalLight('#ddeeff', 7.0);
+    fillLight.position.set(-4, 3, -3);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight('#ff8866', 1.5);
+    const rimLight = new THREE.DirectionalLight('#ffccaa', 5.0);
     rimLight.position.set(0, -0.5, 4);
     scene.add(rimLight);
+
+    // Extra light from below-front to illuminate bottom faces
+    const bounceLight = new THREE.DirectionalLight('#4466aa', 3.5);
+    bounceLight.position.set(0, -2, 3);
+    scene.add(bounceLight);
 
     // ─── Ground (subtle) ───────────────────────────────────
     const groundGeo = new THREE.PlaneGeometry(20, 20);
@@ -293,20 +303,25 @@
       canvas.height = size;
       const ctx = canvas.getContext('2d');
 
-      // Rounded rect background
-      ctx.fillStyle = '#0f0f1a';
+      // Rounded rect background — bright enough to contrast against the dark scene
+      const bgGrad = ctx.createLinearGradient(0, 0, size, size);
+      bgGrad.addColorStop(0, '#5a4a9a');
+      bgGrad.addColorStop(1, '#3a2a6a');
+      ctx.fillStyle = bgGrad;
       ctx.beginPath();
-      ctx.roundRect(16, 16, size - 32, size - 32, 32);
+      ctx.roundRect(12, 12, size - 24, size - 24, 28);
       ctx.fill();
 
-      // Border
-      ctx.strokeStyle = '#3a3a5a';
-      ctx.lineWidth = 4;
+      // Border — brighter
+      ctx.strokeStyle = '#aa88ee';
+      ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.roundRect(16, 16, size - 32, size - 32, 32);
       ctx.stroke();
 
-      // Text
+      // Text with strong glow
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 30;
       ctx.fillStyle = color;
       ctx.font = 'bold 100px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'center';
@@ -334,10 +349,12 @@
       return nums.map((n, i) => {
         const hue = 260 + i * 20;
         return new THREE.MeshStandardMaterial({
-          map: createFaceTexture(n, `hsl(${hue}, 70%, 85%)`),
+          map: createFaceTexture(n, `hsl(${hue}, 90%, 95%)`),
           roughness: 0.25,
-          metalness: 0.3,
-          color: new THREE.Color(`hsl(${hue}, 50%, 25%)`),
+          metalness: 0.15,
+          color: new THREE.Color(`hsl(${hue}, 70%, 72%)`),
+          emissive: new THREE.Color(`hsl(${hue}, 70%, 45%)`),
+          emissiveIntensity: 1.5,
         });
       });
     }
@@ -347,10 +364,12 @@
       return Array.from({ length: 12 }, (_, i) => {
         const hue = 260 + i * 12;
         return new THREE.MeshStandardMaterial({
-          map: createFaceTexture(String(i + 1), `hsl(${hue}, 70%, 85%)`),
+          map: createFaceTexture(String(i + 1), `hsl(${hue}, 90%, 95%)`),
           roughness: 0.25,
-          metalness: 0.3,
-          color: new THREE.Color(`hsl(${hue}, 50%, 25%)`),
+          metalness: 0.15,
+          color: new THREE.Color(`hsl(${hue}, 70%, 72%)`),
+          emissive: new THREE.Color(`hsl(${hue}, 70%, 45%)`),
+          emissiveIntensity: 1.5,
         });
       });
     }
@@ -360,21 +379,50 @@
       return Array.from({ length: 20 }, (_, i) => {
         const hue = 260 + i * 8;
         return new THREE.MeshStandardMaterial({
-          map: createFaceTexture(String(i + 1), `hsl(${hue}, 70%, 85%)`),
+          map: createFaceTexture(String(i + 1), `hsl(${hue}, 90%, 95%)`),
           roughness: 0.25,
-          metalness: 0.3,
-          color: new THREE.Color(`hsl(${hue}, 50%, 25%)`),
+          metalness: 0.15,
+          color: new THREE.Color(`hsl(${hue}, 70%, 72%)`),
+          emissive: new THREE.Color(`hsl(${hue}, 70%, 45%)`),
+          emissiveIntensity: 1.5,
         });
       });
     }
 
     // ─── Create die geometry ────────────────────────────────
     function createDieGeometry(sides) {
-      const radius = 1;
+      const radius = 0.95;
       const detail = 1;
-      if (sides === 6) return new THREE.BoxGeometry(1.5, 1.5, 1.5, 1, 1, 1);
-      if (sides === 12) return new THREE.DodecahedronGeometry(radius, detail);
-      if (sides === 20) return new THREE.IcosahedronGeometry(radius, detail);
+      let geometry;
+
+      if (sides === 6) {
+        return new THREE.BoxGeometry(1.5, 1.5, 1.5, 1, 1, 1);
+      }
+      if (sides === 12) {
+        geometry = new THREE.DodecahedronGeometry(radius, detail);
+      }
+      if (sides === 20) {
+        geometry = new THREE.IcosahedronGeometry(radius, detail);
+      }
+
+      // Three.js polyhedron geometries put all faces in a single group
+      // with materialIndex=0. We need to split into one group per face
+      // so multi-material works correctly.
+      if (geometry && geometry.index) {
+        const totalTriangles = geometry.index.count / 3;
+        const trisPerFace = totalTriangles / sides;
+        geometry.clearGroups();
+        for (let i = 0; i < sides; i++) {
+          geometry.addGroup(
+            i * trisPerFace * 3,
+            trisPerFace * 3,
+            i
+          );
+        }
+        geometry.groupsNeedUpdate = true;
+      }
+
+      return geometry;
     }
 
     // ─── Build / rebuild die ───────────────────────────────
@@ -406,88 +454,62 @@
 
       scene.add(dieMesh);
 
+      // Compute face normals from the actual geometry
+      faceNormals = computeFaceNormalsFromGeometry(geometry, sides);
+
       // Store face labels for result calculation
       faceLabels = Array.from({ length: sides }, (_, i) => String(i + 1));
     }
 
-    // ─── Determine which face is "up" ──────────────────────
-    function getUpFace() {
-      if (!dieMesh) return '—';
+    // ─── Face normals (computed from geometry, not hardcoded) ────
+    let faceNormals = [];
 
-      // Get world up direction in local space
+    function computeFaceNormalsFromGeometry(geometry, faceCount) {
+      if (!geometry.index) {
+        return [
+          new THREE.Vector3(1, 0, 0),
+          new THREE.Vector3(-1, 0, 0),
+          new THREE.Vector3(0, 1, 0),
+          new THREE.Vector3(0, -1, 0),
+          new THREE.Vector3(0, 0, 1),
+          new THREE.Vector3(0, 0, -1),
+        ];
+      }
+
+      const positions = geometry.attributes.position;
+      const index = geometry.index;
+      const trisPerFace = index.count / 3 / faceCount;
+      const normals = [];
+
+      for (let f = 0; f < faceCount; f++) {
+        let avgNormal = new THREE.Vector3();
+        for (let t = 0; t < trisPerFace; t++) {
+          const baseIdx = (f * trisPerFace + t) * 3;
+          const a = new THREE.Vector3().fromBufferAttribute(positions, index.getX(baseIdx));
+          const b = new THREE.Vector3().fromBufferAttribute(positions, index.getX(baseIdx + 1));
+          const c = new THREE.Vector3().fromBufferAttribute(positions, index.getX(baseIdx + 2));
+          const edge1 = b.clone().sub(a);
+          const edge2 = c.clone().sub(a);
+          const triNormal = new THREE.Vector3().crossVectors(edge1, edge2);
+          avgNormal.add(triNormal);
+        }
+        avgNormal.normalize();
+        normals.push(avgNormal);
+      }
+      return normals;
+    }
+
+    function getUpFace() {
+      if (!dieMesh || faceNormals.length === 0) return '—';
+
       const worldUp = new THREE.Vector3(0, 1, 0);
       const localUp = worldUp.clone().applyQuaternion(dieMesh.quaternion.clone().invert());
 
       let bestFace = 0;
       let bestDot = -Infinity;
 
-      // For each face, we need the face normal
-      // BoxGeometry: 6 faces
-      // Dodecahedron: 12 faces
-      // Icosahedron: 20 faces
-
-      const normals = [];
-      if (currentSides === 6) {
-        normals.push(
-          new THREE.Vector3(1, 0, 0),   // +X → 1
-          new THREE.Vector3(-1, 0, 0),  // -X → 6
-          new THREE.Vector3(0, 1, 0),   // +Y → 2
-          new THREE.Vector3(0, -1, 0),  // -Y → 5
-          new THREE.Vector3(0, 0, 1),   // +Z → 3
-          new THREE.Vector3(0, 0, -1),  // -Z → 4
-        );
-      } else if (currentSides === 12) {
-        // Dodecahedron face normals (pentagons)
-        const phi = (1 + Math.sqrt(5)) / 2;
-        const a = 1 / Math.sqrt(3);
-        const b = a / phi;
-        const c = a * phi;
-        // Vertices of icosahedron (dual gives dodecahedron face normals)
-        const verts = [
-          new THREE.Vector3(-a, c, 0), new THREE.Vector3(a, c, 0),
-          new THREE.Vector3(-a, -c, 0), new THREE.Vector3(a, -c, 0),
-          new THREE.Vector3(0, -a, c), new THREE.Vector3(0, a, c),
-          new THREE.Vector3(0, -a, -c), new THREE.Vector3(0, a, -c),
-          new THREE.Vector3(c, 0, -a), new THREE.Vector3(c, 0, a),
-          new THREE.Vector3(-c, 0, -a), new THREE.Vector3(-c, 0, a),
-        ];
-        // Dodecahedron face centers (normals) = centroids of 3 adjacent icosahedron verts
-        // Simplified: use 12 pentagon face normals
-        const dodecNormals = [
-          new THREE.Vector3(0, 1, phi).normalize(),
-          new THREE.Vector3(0, 1, -phi).normalize(),
-          new THREE.Vector3(0, -1, phi).normalize(),
-          new THREE.Vector3(0, -1, -phi).normalize(),
-          new THREE.Vector3(1, phi, 0).normalize(),
-          new THREE.Vector3(-1, phi, 0).normalize(),
-          new THREE.Vector3(1, -phi, 0).normalize(),
-          new THREE.Vector3(-1, -phi, 0).normalize(),
-          new THREE.Vector3(phi, 0, 1).normalize(),
-          new THREE.Vector3(-phi, 0, 1).normalize(),
-          new THREE.Vector3(phi, 0, -1).normalize(),
-          new THREE.Vector3(-phi, 0, -1).normalize(),
-        ];
-        normals.push(...dodecNormals);
-      } else if (currentSides === 20) {
-        // Icosahedron face normals
-        const phi = (1 + Math.sqrt(5)) / 2;
-        const icoNormals = [
-          new THREE.Vector3(0, 1, phi), new THREE.Vector3(0, -1, phi),
-          new THREE.Vector3(0, 1, -phi), new THREE.Vector3(0, -1, -phi),
-          new THREE.Vector3(1, phi, 0), new THREE.Vector3(-1, phi, 0),
-          new THREE.Vector3(1, -phi, 0), new THREE.Vector3(-1, -phi, 0),
-          new THREE.Vector3(phi, 0, 1), new THREE.Vector3(-phi, 0, 1),
-          new THREE.Vector3(phi, 0, -1), new THREE.Vector3(-phi, 0, -1),
-          new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, -1),
-          new THREE.Vector3(1, -1, 1), new THREE.Vector3(1, -1, -1),
-          new THREE.Vector3(-1, 1, 1), new THREE.Vector3(-1, 1, -1),
-          new THREE.Vector3(-1, -1, 1), new THREE.Vector3(-1, -1, -1),
-        ];
-        normals.push(...icoNormals.map(n => n.normalize()));
-      }
-
-      for (let i = 0; i < normals.length; i++) {
-        const dot = normals[i].dot(localUp);
+      for (let i = 0; i < faceNormals.length; i++) {
+        const dot = faceNormals[i].dot(localUp);
         if (dot > bestDot) {
           bestDot = dot;
           bestFace = i;
