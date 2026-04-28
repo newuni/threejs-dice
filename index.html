@@ -375,7 +375,6 @@
     }
 
     function createD20Materials() {
-      // IcosahedronGeometry: 20 triangular faces
       return Array.from({ length: 20 }, (_, i) => {
         const hue = 260 + i * 8;
         return new THREE.MeshStandardMaterial({
@@ -392,56 +391,62 @@
     // ─── Create die geometry ────────────────────────────────
     function createDieGeometry(sides) {
       const radius = 0.95;
-      const detail = 1;
       let geometry;
 
       if (sides === 6) {
         return new THREE.BoxGeometry(1.5, 1.5, 1.5, 1, 1, 1);
       }
+
+      // Use detail=0 for polyhedrons so that original-face ordering
+      // in the index buffer is deterministic and contiguous.
+      // detail > 0 subdivides the mesh and can break this ordering.
       if (sides === 12) {
-        geometry = new THREE.DodecahedronGeometry(radius, detail);
+        geometry = new THREE.DodecahedronGeometry(radius, 0);
       }
       if (sides === 20) {
-        geometry = new THREE.IcosahedronGeometry(radius, detail);
+        geometry = new THREE.IcosahedronGeometry(radius, 0);
       }
 
-      // Three.js polyhedron geometries put all faces in a single group
-      // with materialIndex=0. We need to split into one group per face
-      // so multi-material works correctly.
-      if (geometry && geometry.index) {
-        const totalTriangles = geometry.index.count / 3;
-        const trisPerFace = totalTriangles / sides;
-        geometry.clearGroups();
-        for (let i = 0; i < sides; i++) {
-          geometry.addGroup(
-            i * trisPerFace * 3,
-            trisPerFace * 3,
-            i
-          );
-        }
-        geometry.groupsNeedUpdate = true;
-      }
+      // For single-material dice, just use the default single group (all faces)
+      // Don't set up per-face groups — they break rendering on some Three.js versions.
+      // Groups will be re-enabled once we confirm basic rendering works.
 
       return geometry;
     }
 
     // ─── Build / rebuild die ───────────────────────────────
     function buildDie(sides) {
+      // Clean up previous die (including individual face meshes)
       if (dieMesh) {
-        dieMesh.geometry.dispose();
-        if (Array.isArray(dieMesh.material)) {
-          dieMesh.material.forEach(m => {
-            if (m.map) m.map.dispose();
-            m.dispose();
-          });
-        }
+        dieMesh.traverse(child => {
+          if (child.geometry) {
+            child.geometry.dispose();
+          }
+          if (child.material) {
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            mats.forEach(m => {
+              if (m.map) m.map.dispose();
+              m.dispose();
+            });
+          }
+        });
         scene.remove(dieMesh);
       }
 
-      const geometry = createDieGeometry(sides);
       const materials = createDieMaterials(sides);
 
-      dieMesh = new THREE.Mesh(geometry, materials);
+      if (sides === 6) {
+        // BoxGeometry already has proper groups — use multi-material directly
+        const geometry = new THREE.BoxGeometry(1.5, 1.5, 1.5, 1, 1, 1);
+        dieMesh = new THREE.Mesh(geometry, materials);
+        faceNormals = computeFaceNormalsFromGeometry(geometry, 6);
+      } else {
+        // Polyhedron: build one Mesh per face to avoid group-index issues.
+        // Each face mesh uses its own geometry (extracted triangles) and material.
+        dieMesh = buildPolyhedronDie(sides, materials);
+        faceNormals = computePolyhedronFaceNormals(sides);
+      }
+
       dieMesh.castShadow = true;
       dieMesh.receiveShadow = true;
 
@@ -454,11 +459,92 @@
 
       scene.add(dieMesh);
 
-      // Compute face normals from the actual geometry
-      faceNormals = computeFaceNormalsFromGeometry(geometry, sides);
-
       // Store face labels for result calculation
       faceLabels = Array.from({ length: sides }, (_, i) => String(i + 1));
+    }
+
+    // ─── Build polyhedron die from individual face meshes ───
+    function buildPolyhedronDie(sides, materials) {
+      const radius = 0.95;
+      let baseGeom;
+      if (sides === 12) {
+        baseGeom = new THREE.DodecahedronGeometry(radius, 0);
+      } else {
+        baseGeom = new THREE.IcosahedronGeometry(radius, 0);
+      }
+
+      const pos = baseGeom.attributes.position;
+      const idx = baseGeom.index;
+      const totalTriangles = idx.count / 3;
+      const trisPerFace = totalTriangles / sides;
+
+      const group = new THREE.Group();
+
+      for (let f = 0; f < sides; f++) {
+        const startIdx = f * trisPerFace * 3;
+        const endIdx = startIdx + trisPerFace * 3;
+
+        // Collect unique vertices for this face's triangles
+        const faceVerts = [];
+        const vertMap = new Map(); // old index → new index
+
+        for (let i = startIdx; i < endIdx; i++) {
+          const vi = idx.getX(i);
+          if (!vertMap.has(vi)) {
+            vertMap.set(vi, faceVerts.length);
+            faceVerts.push(
+              pos.getX(vi), pos.getY(vi), pos.getZ(vi)
+            );
+          }
+        }
+
+        // Build per-face geometry and index
+        const faceGeo = new THREE.BufferGeometry();
+        faceGeo.setAttribute('position',
+          new THREE.Float32BufferAttribute(faceVerts, 3));
+        faceGeo.setIndex(
+          Array.from({ length: endIdx - startIdx }, (_, i) => vertMap.get(idx.getX(startIdx + i)))
+        );
+        faceGeo.computeVertexNormals();
+
+        const faceMesh = new THREE.Mesh(faceGeo, materials[f]);
+        faceMesh.castShadow = true;
+        faceMesh.receiveShadow = true;
+        group.add(faceMesh);
+      }
+
+      baseGeom.dispose();
+      return group;
+    }
+
+    // ─── Polyhedron face normals (hardcoded for platonic solids) ────
+    function computePolyhedronFaceNormals(sides) {
+      // Golden ratio components
+      const phi = (1 + Math.sqrt(5)) / 2;
+
+      if (sides === 12) {
+        // Dodecahedron normals (12 faces, pentagonal)
+        const invPhi = 1 / phi;
+        return [
+          [ 1, 1, 1], [-1, 1, 1], [ 1,-1, 1], [ 1, 1,-1],
+          [-1,-1, 1], [-1, 1,-1], [ 1,-1,-1], [-1,-1,-1],
+          [ 0, invPhi, phi], [ 0,-invPhi, phi], [ 0, invPhi,-phi], [ 0,-invPhi,-phi],
+        ].map(v => new THREE.Vector3(...v).normalize());
+      }
+
+      if (sides === 20) {
+        // Icosahedron normals (20 faces)
+        const n = [
+          [ 0, 1, phi], [ 0,-1, phi], [ 0, 1,-phi], [ 0,-1,-phi],
+          [ 1, phi, 0], [-1, phi, 0], [ 1,-phi, 0], [-1,-phi, 0],
+          [ phi, 0, 1], [-phi, 0, 1], [ phi, 0,-1], [-phi, 0,-1],
+          [ 1, 1, 1], [ 1, 1,-1], [ 1,-1, 1], [ 1,-1,-1],
+          [-1, 1, 1], [-1, 1,-1], [-1,-1, 1], [-1,-1,-1],
+        ].map(v => new THREE.Vector3(...v).normalize());
+        return n;
+      }
+
+      return [];
     }
 
     // ─── Face normals (computed from geometry, not hardcoded) ────
